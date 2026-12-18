@@ -39,8 +39,9 @@ Two external programs are optional but worth having:
 | **MAFFT** | aligns unaligned input automatically | pass an alignment instead |
 | **IQ-TREE** | maximum-likelihood trees, UFBoot support, and the AU topology test | trees come from the built-in neighbour-joining code and the AU test is skipped |
 
-Both IQ-TREE 1.6 and 2.x work; 1.6.12 has been run end to end against the
-real binary, with the AU test returning values. They take different flags for the same things
+IQ-TREE 1.6, 2.x and 3.x all work. 1.6.12 has been run end to end against the
+real binary with the AU test returning values, and 3.1.4 is what the installers
+carry, exercised on every CI run: all four confirmation checks ran on it. They take different flags for the same things
 (`-pre` vs `--prefix`, `-bb` vs `-B`, `-nt` vs `-T`), so the version is read
 from the binary and the right command line is built; the version used is
 recorded in `events.csv` and the report. If the binary rejects the model

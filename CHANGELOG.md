@@ -43,6 +43,10 @@ fooled it, including every input ordering.
   On Windows the server runs in a bundled WSL distribution, because bioconda
   publishes no Windows builds of either tool.
 - A conda recipe, for `conda install -c worawat300 recombiscan`.
+- Verified on CI across macOS (Apple Silicon and Intel), Linux and
+  Windows: installed from the built installer, started the way the icon
+  does, and 3 of 3 planted events recovered on each. The installers carry
+  IQ-TREE 3.1.4 and all four confirmation checks run on it.
 - `ci/launch_check.py` and `ci/check_run.py`: the installer workflows install
   the result on the runner, start it the way the icon does, check that IQ-TREE
   came with it, scan the simulated data and score it against the truth table.
