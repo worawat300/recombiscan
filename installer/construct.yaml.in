@@ -29,5 +29,5 @@ extra_files:
 
 post_install: post_install.sh
 
-welcome_text: "This installs RecombiScan (detect genetic recombination in viral sequences) together with MAFFT and IQ-TREE, which it uses for alignment and for the phylogenetic confirmation of each event. Choose 'Install for me only' — no administrator password is needed."  # [osx]
+welcome_text: "This installs RecombiScan (detect genetic recombination in viral sequences) together with MAFFT and IQ-TREE, which it uses for alignment and for the phylogenetic confirmation of each event. Choose 'Install for me only' -- no administrator password is needed."  # [osx]
 conclusion_text: "RecombiScan is installed. Open it from Applications in your home folder, or from Launchpad. It opens in your web browser."  # [osx]

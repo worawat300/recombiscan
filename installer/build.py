@@ -32,14 +32,33 @@ def main():
         )
         wheel = os.path.basename(glob.glob(os.path.join(work, "recombiscan-*.whl"))[0])
         shutil.copy(os.path.join(HERE, "post_install.sh"), work)
-        with open(os.path.join(work, "NOTICE.txt"), "w", encoding="utf-8") as fh:
-            fh.write(f"RecombiScan {version}\n\n")
-            fh.write(
-                open(
-                    os.path.join(ROOT, "THIRD_PARTY_NOTICES.md"), encoding="utf-8"
-                ).read()
+        # The Linux installer is a shell script with the licence text inside
+        # it, and constructor refuses anything outside ASCII there. Catch it
+        # here, by name, instead of three minutes into the build.
+        notice = "RecombiScan %s\n\n%s" % (
+            version,
+            open(os.path.join(ROOT, "THIRD_PARTY_NOTICES.md"), encoding="utf-8").read(),
+        )
+        for old_char, new_char in (
+            ("\u2014", "--"), ("\u2013", "-"), ("\u2019", "'"),
+            ("\u201c", '"'), ("\u201d", '"'), ("\u2026", "..."),
+        ):
+            notice = notice.replace(old_char, new_char)
+        stray = sorted({c for c in notice if ord(c) > 127})
+        if stray:
+            raise SystemExit(
+                "THIRD_PARTY_NOTICES.md has characters the Linux installer "
+                "cannot carry: " + " ".join(stray)
             )
+        with open(os.path.join(work, "NOTICE.txt"), "w", encoding="ascii") as fh:
+            fh.write(notice)
         tpl = open(os.path.join(HERE, "construct.yaml.in"), encoding="utf-8").read()
+        stray = sorted({c for c in tpl if ord(c) > 127})
+        if stray:
+            raise SystemExit(
+                "construct.yaml.in has characters the Linux installer cannot "
+                "carry: " + " ".join(stray)
+            )
         open(os.path.join(work, "construct.yaml"), "w", encoding="utf-8").write(
             tpl.replace("@VERSION@", version).replace("@WHEEL@", wheel)
         )

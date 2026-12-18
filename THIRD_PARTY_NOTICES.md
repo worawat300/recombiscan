@@ -20,12 +20,12 @@ bioconda. Its packages keep their own licences.
 These are implementations written for this program, not bundled code. The
 papers that describe the methods:
 
-- RDP — Martin & Rybicki 2000, *Bioinformatics* 16:562-563
-- Bootscan — Salminen et al. 1995; Martin, Posada, Crandall & Williamson 2005
-- MaxChi — Maynard Smith 1992
-- Chimaera — Posada & Crandall 2001
-- SiScan — Gibbs, Armstrong & Gibbs 2000
-- PHI test — Bruen, Philippe & Bryant 2006, *Genetics*
-- AU test — Shimodaira 2002, *Syst Biol* 51(3):492-508
-- UFBoot2 — Hoang et al. 2018, *MBE* 35(2):518-522
-- Robinson-Foulds distance — Robinson & Foulds 1981
+- RDP -- Martin & Rybicki 2000, *Bioinformatics* 16:562-563
+- Bootscan -- Salminen et al. 1995; Martin, Posada, Crandall & Williamson 2005
+- MaxChi -- Maynard Smith 1992
+- Chimaera -- Posada & Crandall 2001
+- SiScan -- Gibbs, Armstrong & Gibbs 2000
+- PHI test -- Bruen, Philippe & Bryant 2006, *Genetics*
+- AU test -- Shimodaira 2002, *Syst Biol* 51(3):492-508
+- UFBoot2 -- Hoang et al. 2018, *MBE* 35(2):518-522
+- Robinson-Foulds distance -- Robinson & Foulds 1981

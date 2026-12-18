@@ -22,13 +22,15 @@ fi
 docker create --name "$NAME" ubuntu:24.04 bash -c 'true' >/dev/null
 docker rm "$NAME" >/dev/null
 
-docker run --name "$NAME" -v "$(realpath "$WHEEL")":/tmp/app.whl:ro ubuntu:24.04 bash -euo pipefail -c '
+# pip reads the version out of a wheel's filename, so it has to keep it
+WHEEL_ABS="$(realpath "$WHEEL")"
+docker run --name "$NAME" -v "$WHEEL_ABS":"/tmp/wheel/$(basename "$WHEEL_ABS")":ro ubuntu:24.04 bash -euo pipefail -c '
   apt-get update -qq
   apt-get install -y -qq --no-install-recommends ca-certificates curl bzip2 >/dev/null
   curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C /usr/local bin/micromamba
   micromamba create -y -q -p /opt/recombiscan -c conda-forge -c bioconda \
       python=3.11 pip numpy scipy mafft iqtree
-  /opt/recombiscan/bin/pip install --no-deps --no-input -q /tmp/app.whl
+  /opt/recombiscan/bin/pip install --no-deps --no-input -q /tmp/wheel/*.whl
   micromamba clean -y -a -q
   # RecombiScan calls IQ-TREE as "iqtree"; link whichever name this build installs
   if [ ! -e /opt/recombiscan/bin/iqtree ]; then
@@ -38,7 +40,7 @@ docker run --name "$NAME" -v "$(realpath "$WHEEL")":/tmp/app.whl:ro ubuntu:24.04
     command -v /opt/recombiscan/bin/$t >/dev/null || { echo "missing $t"; exit 1; }
   done
   apt-get purge -y -qq curl bzip2 >/dev/null; apt-get autoremove -y -qq >/dev/null
-  rm -rf /var/lib/apt/lists/* /root/.cache /tmp/*
+  rm -rf /var/lib/apt/lists/* /root/.cache /tmp/wheel /tmp/*
   printf "[automount]\noptions = \"metadata\"\n[interop]\nappendWindowsPath = false\n" > /etc/wsl.conf
   # fail the build here rather than on the user machine
   /opt/recombiscan/bin/recombiscan --version
