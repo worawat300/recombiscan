@@ -1,0 +1,108 @@
+# RecombiScan one-click installers (macOS .pkg, Linux .sh): build, install on
+# the runner and test them. Push a tag like v0.4.0 to publish them as a Release.
+name: Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths:
+      - installer/**
+      - pyproject.toml
+      - recombiscan/**
+      - ci/**
+      - .github/workflows/installers.yml
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  label: linux-x64 }
+          - { os: macos-latest,   label: macos-arm64 }
+          - { os: macos-15-intel, label: macos-intel }
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: build
+          create-args: python=3.11 pip setuptools constructor
+      - name: Build installer
+        run: python installer/build.py dist
+
+      - name: Install it like a user would
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            bash dist/RecombiScan-*.sh -b -p "$HOME/RecombiScanApp"
+          else
+            installer -pkg dist/RecombiScan-*.pkg -target CurrentUserHomeDirectory
+          fi
+          PY=$(find "$HOME" -maxdepth 4 -ipath "*/recombiscan*/bin/python" 2>/dev/null | head -1)
+          if [ -z "$PY" ]; then echo "Installed python not found"; ls -la "$HOME"; exit 1; fi
+          echo "PREFIX=$(dirname "$(dirname "$PY")")" >> "$GITHUB_ENV"
+          echo "Installed into $(dirname "$(dirname "$PY")")"
+
+      - name: Check installed files, tools and shortcut
+        run: |
+          cd "$RUNNER_TEMP"
+          "$PREFIX/bin/python" -I -c "import recombiscan; print('app', recombiscan.__version__, recombiscan.__file__)"
+          test -x "$PREFIX/bin/recombiscan-launch"
+          test -x "$PREFIX/bin/recombiscan-gui"
+          PKG="$("$PREFIX/bin/python" -I -c 'import os,recombiscan as m;print(os.path.dirname(m.__file__))')"
+          test -f "$PKG/assets/icons/recombiscan-256.png"
+          # the two tools the confirmation step depends on must come from the installer
+          for t in mafft iqtree; do test -x "$PREFIX/bin/$t" || { echo "missing $t"; exit 1; }; echo "found $t"; done
+          "$PREFIX/bin/iqtree" --version | head -1
+          "$PREFIX/bin/recombiscan" backends
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            cat "$HOME/.local/share/applications/recombiscan.desktop"
+            grep -q '^Icon=.*recombiscan-256.png' "$HOME/.local/share/applications/recombiscan.desktop"
+          else
+            ls -la "$HOME/Applications/RecombiScan.app/Contents/MacOS/" "$HOME/Applications/RecombiScan.app/Contents/Resources/"
+            test -f "$HOME/Applications/RecombiScan.app/Contents/Resources/AppIcon.icns"
+          fi
+
+      - name: Start the installed app like its icon does, and quit it
+        run: '"$PREFIX/bin/python" ci/launch_check.py "$PREFIX/bin/recombiscan-launch" --expect-tools'
+
+      - name: Detect the planted recombinants with the installed program
+        run: |
+          export PATH="$PREFIX/bin:$PATH"
+          python examples/simulate.py -o "$RUNNER_TEMP/sim"
+          "$PREFIX/bin/recombiscan" scan "$RUNNER_TEMP/sim/simulated.fasta" \
+            -o "$RUNNER_TEMP/out" --threads 2
+          python ci/check_run.py "$RUNNER_TEMP/sim" "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.label }}
+          path: dist/RecombiScan-*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "RecombiScan $GITHUB_REF_NAME" \
+              --notes "Installers for macOS (Apple Silicon and Intel) and Linux. See README for how to install." || true
+          gh release upload "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" --clobber

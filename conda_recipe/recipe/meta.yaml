@@ -1,0 +1,60 @@
+# conda recipe for RecombiScan
+# build:  conda build recipe -c conda-forge -c bioconda --override-channels
+{% set name = "recombiscan" %}
+{% set version = "0.4.0" %}
+
+package:
+  name: {{ name }}
+  version: {{ version }}
+
+source:
+  path: ../..
+
+build:
+  number: 0
+  noarch: python
+  script: {{ PYTHON }} -m pip install . --no-deps -vv
+  entry_points:
+    - recombiscan = recombiscan.cli:main
+    - recombiscan-gui = recombiscan.web.launcher:main
+
+requirements:
+  host:
+    - python >=3.10
+    - pip
+    - setuptools >=68
+  run:
+    - python >=3.10
+    - numpy >=1.24
+    - scipy >=1.10
+    # MAFFT aligns unaligned input; IQ-TREE runs the trees, the UFBoot support
+    # and the AU test. Without IQ-TREE the confirmation step falls back to the
+    # built-in NJ and two of the four checks cannot run at all.
+    - mafft
+    - iqtree
+
+test:
+  imports:
+    - recombiscan
+    - recombiscan.web.launcher
+  commands:
+    - recombiscan --version
+    - recombiscan backends
+    - command -v recombiscan recombiscan-gui
+    - mafft --version
+    - iqtree --version
+    # the icon the desktop shortcut points at has to be in the package
+    - python -c "import os,recombiscan as m;p=os.path.join(os.path.dirname(m.__file__),'assets','icons','recombiscan-256.png');assert os.path.isfile(p), p"
+
+about:
+  summary: Detection of genetic recombination in viral sequences
+  description: |
+    RecombiScan scans an alignment of viral sequences with five sliding-window
+    and triplet methods (RDP, MaxChi, Chimaera, Bootscan, SiScan), reports only
+    events that several of them agree on, and then tries to confirm each one
+    phylogenetically: clade support, an AU topology test, a Robinson-Foulds
+    distance against an empirical null, and quartet site patterns. Run
+    `recombiscan-gui` for the window, or `recombiscan scan` for the command
+    line. Developed by Dr. Worawat Dangsagul, Department of Medical Sciences.
+  # TODO: choose a licence before uploading, e.g. MIT, GPL-3.0-or-later
+  license: LicenseRef-Proprietary

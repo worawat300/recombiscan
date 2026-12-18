@@ -1,0 +1,49 @@
+#!/bin/bash
+# Build the WSL engine: a minimal Ubuntu root filesystem with RecombiScan and
+# its tools in /opt/recombiscan.
+#
+# Why a Linux root filesystem for a Windows installer: bioconda publishes no
+# Windows builds of MAFFT or IQ-TREE, and those two are what the alignment step
+# and the phylogenetic confirmation run on. Shipping the Linux versions inside
+# WSL keeps all four confirmation checks available on Windows instead of three.
+#
+# Usage: bash installer/windows/build_engine.sh <output.tar.gz> [wheel]  (needs Docker)
+set -euo pipefail
+OUT="$(realpath -m "${1:-dist/recombiscan-engine.tar.gz}")"
+WHEEL="${2:-}"
+mkdir -p "$(dirname "$OUT")"
+NAME="recombiscan-engine-build-$$"
+
+if [ -z "$WHEEL" ]; then
+  WHEEL="$(ls dist/recombiscan-*.whl 2>/dev/null | head -1 || true)"
+fi
+[ -n "$WHEEL" ] && [ -f "$WHEEL" ] || { echo "need the app wheel; build it with: pip wheel . --no-deps -w dist"; exit 1; }
+
+docker create --name "$NAME" ubuntu:24.04 bash -c 'true' >/dev/null
+docker rm "$NAME" >/dev/null
+
+docker run --name "$NAME" -v "$(realpath "$WHEEL")":/tmp/app.whl:ro ubuntu:24.04 bash -euo pipefail -c '
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends ca-certificates curl bzip2 >/dev/null
+  curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C /usr/local bin/micromamba
+  micromamba create -y -q -p /opt/recombiscan -c conda-forge -c bioconda \
+      python=3.11 pip numpy scipy mafft iqtree
+  /opt/recombiscan/bin/pip install --no-deps --no-input -q /tmp/app.whl
+  micromamba clean -y -a -q
+  # RecombiScan calls IQ-TREE as "iqtree"; link whichever name this build installs
+  if [ ! -e /opt/recombiscan/bin/iqtree ]; then
+    for n in iqtree3 iqtree2; do [ -e /opt/recombiscan/bin/$n ] && ln -s $n /opt/recombiscan/bin/iqtree && break; done
+  fi
+  for t in iqtree mafft recombiscan recombiscan-gui; do
+    command -v /opt/recombiscan/bin/$t >/dev/null || { echo "missing $t"; exit 1; }
+  done
+  apt-get purge -y -qq curl bzip2 >/dev/null; apt-get autoremove -y -qq >/dev/null
+  rm -rf /var/lib/apt/lists/* /root/.cache /tmp/*
+  printf "[automount]\noptions = \"metadata\"\n[interop]\nappendWindowsPath = false\n" > /etc/wsl.conf
+  # fail the build here rather than on the user machine
+  /opt/recombiscan/bin/recombiscan --version
+  /opt/recombiscan/bin/recombiscan backends
+'
+docker export "$NAME" | gzip -6 > "$OUT"
+docker rm "$NAME" >/dev/null
+ls -la "$OUT"

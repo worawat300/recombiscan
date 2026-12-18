@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""A stand-in for IQ-TREE 2, used to test the integration without the binary.
+
+It accepts the arguments RecombiScan passes, builds a real tree with the
+package's own neighbour-joining code so the output depends on the data, and
+writes the .treefile and .iqtree report in IQ-TREE's formats — including the
+USER TREES table that the AU test parser reads.
+"""
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from recombiscan.phylo import newick, nj
+from recombiscan.seqio.fasta import Alignment
+
+
+VERSION = "2.3.6"
+
+
+def main() -> int:
+    if "--version" in sys.argv or "-version" in sys.argv:
+        print(f"IQ-TREE multicore version {VERSION} for Linux 64-bit built Jan 1 2025")
+        return 0
+
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument("-s", dest="aln")
+    ap.add_argument("-m", dest="model", default="GTR+F+G4")
+    ap.add_argument("--prefix", dest="prefix", required=True)
+    ap.add_argument("-z", dest="trees")
+    ap.add_argument("-n", dest="n")
+    ap.add_argument("-zb", dest="zb")
+    ap.add_argument("-B", dest="bootstrap")
+    ap.add_argument("-T", dest="threads", default="1")
+    ap.add_argument("--seed", dest="seed", default="0")
+    ap.add_argument("-au", dest="au", action="store_true")
+    ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("-redo", action="store_true")
+    args, _unknown = ap.parse_known_args()
+
+    prefix = Path(args.prefix)
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    aln = Alignment.read(args.aln)
+
+    if args.trees:
+        candidates = [t for t in Path(args.trees).read_text().split("\n") if t.strip()]
+        lines = [
+            "IQ-TREE 2.2.2 COVID-edition (mock)",
+            "",
+            "USER TREES",
+            "----------",
+            "",
+            f"See {prefix}.iqtree for detailed outputs",
+            "",
+            "Tree      logL    deltaL  bp-RELL    p-KH     p-SH    p-WKH    p-WSH"
+            "       c-ELW       p-AU",
+            "-" * 91,
+        ]
+        # the first tree is the one inferred from this region, so it wins;
+        # the alternative is rejected
+        stats = [
+            (-2345.67890, 0.0, 0.8721, 0.873, 1.0, 0.873, 0.873, 0.872, 0.9013, "+"),
+            (-2401.23450, 55.5556, 0.1279, 0.021, 0.019, 0.021, 0.021, 0.128,
+             0.0021, "-"),
+        ]
+        for i, _tree in enumerate(candidates):
+            s = stats[min(i, len(stats) - 1)]
+            lines.append(
+                f"  {i + 1} {s[0]:.5f} {s[1]:7.4g}  {s[2]:.4f} {s[9]}  {s[3]:.3f} {s[9]}"
+                f"  {s[4]:.3f} {s[9]}   {s[5]:.3f} {s[9]}  {s[6]:.3f} {s[9]}"
+                f"     {s[7]:.3f} {s[9]}    {s[8]:.4f} {s[9]} "
+            )
+        lines += ["", "deltaL  : logL difference from the maximal logl in the set.", ""]
+        Path(f"{prefix}.iqtree").write_text("\n".join(lines))
+        return 0
+
+    reps = 200 if args.bootstrap else 0
+    tree = (
+        nj.bootstrap_support(aln.names, aln.matrix, replicates=reps)
+        if reps
+        else nj.build(aln.names, aln.matrix)
+    )
+    Path(f"{prefix}.treefile").write_text(newick.write(tree) + "\n")
+    Path(f"{prefix}.iqtree").write_text(
+        f"IQ-TREE 2.2.2 (mock)\nModel of substitution: {args.model}\n"
+    )
+    print("mock iqtree2 finished")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,33 @@
+# Template: installer/build.py fills in @VERSION@ and @WHEEL@, then runs constructor.
+name: RecombiScan
+version: "@VERSION@"
+company: RecombiScan project
+
+channels:
+  - conda-forge
+  - bioconda
+
+specs:
+  - python 3.11.*
+  - pip
+  - numpy
+  - scipy
+  - mafft
+  - iqtree
+# pystray (the optional tray icon) is deliberately absent: it needs a desktop
+# indicator service that not every machine has, and the Quit button in the page
+# covers the same need everywhere. Users who want a tray icon can add it with
+#   pip install pystray pillow
+
+installer_type: pkg  # [osx]
+initialize_conda: false
+register_envs: false
+license_file: NOTICE.txt
+
+extra_files:
+  - "@WHEEL@": share/recombiscan/@WHEEL@
+
+post_install: post_install.sh
+
+welcome_text: "This installs RecombiScan (detect genetic recombination in viral sequences) together with MAFFT and IQ-TREE, which it uses for alignment and for the phylogenetic confirmation of each event. Choose 'Install for me only' — no administrator password is needed."  # [osx]
+conclusion_text: "RecombiScan is installed. Open it from Applications in your home folder, or from Launchpad. It opens in your web browser."  # [osx]

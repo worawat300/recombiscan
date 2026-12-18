@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "recombiscan"
+version = "0.4.0"
+description = "Detection of genetic recombination in viral sequences"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "scipy>=1.10"]
+
+[project.scripts]
+recombiscan = "recombiscan.cli:main"
+recombiscan-gui = "recombiscan.web.launcher:main"
+
+[project.optional-dependencies]
+# the tray icon is a convenience; the quit button in the page covers the
+# same need without it, so this stays out of the required dependencies
+tray = ["pystray>=0.19", "pillow>=9"]
+
+[tool.setuptools.packages.find]
+include = ["recombiscan*"]
+
+[tool.setuptools.package-data]
+"recombiscan.web" = ["static/*"]
+"recombiscan" = ["assets/icons/*"]

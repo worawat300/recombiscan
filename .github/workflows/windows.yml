@@ -1,0 +1,165 @@
+# Windows installer for RecombiScan. The server and its tools (MAFFT, IQ-TREE)
+# run inside a WSL distribution ("RecombiScan") that the installer imports from
+# recombiscan-engine.tar.gz; the Windows side is a small launcher that starts
+# it and opens the browser. Push a tag like v0.4.0 to attach it to the Release.
+name: Windows installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Attach the installer to this existing release (e.g. v0.4.0); leave empty to only build"
+        required: false
+        default: ""
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths:
+      - installer/windows/**
+      - recombiscan/**
+      - pyproject.toml
+      - .github/workflows/windows.yml
+
+jobs:
+  engine:
+    name: Build WSL engine (Linux rootfs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build the app wheel the engine installs
+        run: |
+          python -m pip install --upgrade pip wheel
+          python -m pip wheel . --no-deps -w dist
+      - run: bash installer/windows/build_engine.sh dist/recombiscan-engine.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recombiscan-engine
+          path: dist/recombiscan-engine.tar.gz
+          compression-level: 0
+
+  installer:
+    name: Build and test Windows installer
+    needs: engine
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Freeze the launcher (PyInstaller)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller pystray pillow
+          pyinstaller --noconfirm --windowed --name RecombiScan --distpath dist --workpath build `
+            --icon recombiscan/assets/icons/recombiscan.ico `
+            --add-data "recombiscan/assets/icons/recombiscan-256.png;." `
+            installer/windows/launch.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: recombiscan-engine
+          path: installer/windows/engine
+      - name: Build installer (Inno Setup)
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $ver = (Select-String -Path recombiscan/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          & $iscc "/DAppVersion=$ver" installer/windows/recombiscan.iss
+          Get-ChildItem dist/*.exe | ForEach-Object { "{0}  {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
+      - name: Install silently like a user (no admin)
+        run: |
+          $setup = (Get-ChildItem dist/RecombiScan-*-Setup.exe).FullName
+          Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$env:RUNNER_TEMP\setup.log" -Wait
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\RecombiScan\RecombiScan.exe"
+          if (-not (Test-Path $exe)) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40; throw "RecombiScan.exe not installed" }
+          Test-Path (Join-Path (Split-Path $exe) "engine\recombiscan-engine.tar.gz")
+          $sm = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
+          if (-not (Test-Path (Join-Path $sm "RecombiScan.lnk"))) { throw "Start menu shortcut missing" }
+          Get-ChildItem $sm -Filter "RecombiScan*.lnk" | Select-Object Name
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows-x64
+          path: dist/RecombiScan-*-Setup.exe
+          compression-level: 0
+
+  wsl-engine-check:
+    name: Scan through the WSL engine (WSL1 on the runner)
+    needs: engine
+    runs-on: windows-2022
+    continue-on-error: true   # hosted runners only have WSL 1; a real machine has WSL 2
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Vampire/setup-wsl@v3
+        with:
+          distribution: Ubuntu-22.04
+      - uses: actions/download-artifact@v4
+        with:
+          name: recombiscan-engine
+          path: engine
+      - name: Import the engine like the installer does
+        run: |
+          wsl --set-default-version 1
+          New-Item -ItemType Directory -Force C:\wsl\RecombiScan | Out-Null
+          wsl --import RecombiScan C:\wsl\RecombiScan engine\recombiscan-engine.tar.gz --version 1
+          wsl -l -v
+      - name: The engine must have both tools, or confirmation loses two checks
+        run: |
+          wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan --version
+          wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan backends
+          wsl -d RecombiScan -e /opt/recombiscan/bin/iqtree --version
+          wsl -d RecombiScan -e /opt/recombiscan/bin/mafft --version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Find the planted recombinants through the engine
+        run: |
+          python examples/simulate.py -o sim
+          $wslsim = wsl -d RecombiScan wslpath -a "$PWD\sim"
+          $wslout = wsl -d RecombiScan wslpath -a "$PWD\out"
+          wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan scan "$wslsim/simulated.fasta" -o "$wslout" --threads 2
+          python ci/check_run.py sim out
+      - name: The browser on the Windows side must reach the server in WSL
+        run: |
+          $job = Start-Job { wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan serve --host 127.0.0.1 --port 8765 --no-browser }
+          try {
+            $ok = $false
+            foreach ($i in 1..60) {
+              try { Invoke-RestMethod http://127.0.0.1:8765/api/environment -TimeoutSec 2 | Out-Null; $ok = $true; break }
+              catch { Start-Sleep -Seconds 1 }
+            }
+            if (-not $ok) { throw "localhost forwarding into WSL did not work" }
+            $env = Invoke-RestMethod http://127.0.0.1:8765/api/environment
+            Invoke-RestMethod -Method Post http://127.0.0.1:8765/api/shutdown `
+              -ContentType "application/json" -Body (@{token=$env.token} | ConvertTo-Json) | Out-Null
+            "reached the engine and stopped it from Windows"
+          } finally { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
+
+  release:
+    name: Attach to GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-windows-x64
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "RecombiScan $TAG" \
+              --notes "Installers for Windows, macOS and Linux. See README for how to install." || true
+          gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber
