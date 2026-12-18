@@ -4,6 +4,11 @@ name: Installers
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Attach the installers to this existing release (e.g. v0.4.0); leave empty to only build"
+        required: false
+        default: ""
   push:
     tags: ["v*"]
     branches: [main]
@@ -88,7 +93,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -100,9 +105,10 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           ls -la dist
-          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "RecombiScan $GITHUB_REF_NAME" \
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "RecombiScan $TAG" \
               --notes "Installers for macOS (Apple Silicon and Intel) and Linux. See README for how to install." || true
-          gh release upload "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber
