@@ -118,8 +118,8 @@ jobs:
           "repo is $wsl inside the engine"
       - name: The engine must have both tools, or confirmation loses two checks
         run: |
-          wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan --version
-          wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan backends
+          wsl -d RecombiScan -e /usr/local/bin/recombiscan --version
+          wsl -d RecombiScan -e /usr/local/bin/recombiscan backends
           wsl -d RecombiScan -e /opt/recombiscan/bin/iqtree --version
           wsl -d RecombiScan -e /opt/recombiscan/bin/mafft --version
       - name: Find the planted recombinants through the engine
@@ -127,14 +127,18 @@ jobs:
           # the engine's own python runs the simulator: it is the interpreter
           # under test, and the Windows-side one has no numpy
           wsl -d RecombiScan -e /opt/recombiscan/bin/python "$env:WSLDIR/examples/simulate.py" -o "$env:WSLDIR/sim"
-          wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan scan "$env:WSLDIR/sim/simulated.fasta" -o "$env:WSLDIR/out" --threads 2
+          $scan = wsl -d RecombiScan -e /usr/local/bin/recombiscan scan "$env:WSLDIR/sim/simulated.fasta" -o "$env:WSLDIR/out" --threads 2
+          $scan
+          # a run that falls back to NJ still reports events, with two of the
+          # four confirmation checks missing and nothing on screen to say so
+          if ($scan -match "Confirmation used nj") { throw "IQ-TREE was not used: the engine fell back to NJ" }
           wsl -d RecombiScan -e /opt/recombiscan/bin/python "$env:WSLDIR/ci/check_run.py" "$env:WSLDIR/sim" "$env:WSLDIR/out"
       - name: The browser on the Windows side must reach the server in WSL
         # hosted runners only have WSL 1; localhost forwarding is a WSL 2
         # feature, so this one step is allowed to fail here
         continue-on-error: true
         run: |
-          $job = Start-Job { wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan serve --host 127.0.0.1 --port 8765 --no-browser }
+          $job = Start-Job { wsl -d RecombiScan -e /usr/local/bin/recombiscan serve --host 127.0.0.1 --port 8765 --no-browser }
           try {
             $ok = $false
             foreach ($i in 1..60) {

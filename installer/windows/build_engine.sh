@@ -39,14 +39,23 @@ docker run --name "$NAME" -v "$WHEEL_ABS":"/wheel/$(basename "$WHEEL_ABS")":ro u
   for t in iqtree mafft recombiscan recombiscan-gui; do
     command -v /opt/recombiscan/bin/$t >/dev/null || { echo "missing $t"; exit 1; }
   done
+  # RecombiScan looks for iqtree and mafft on PATH, and `wsl -e <binary>` does
+  # not set one. Without this wrapper the program starts and reports events
+  # with two of the four confirmation checks quietly missing.
+  for t in recombiscan recombiscan-gui; do
+    printf "#!/bin/bash\nexport PATH=/opt/recombiscan/bin:\$PATH\nexec /opt/recombiscan/bin/%s \"\$@\"\n" "$t" > /usr/local/bin/$t
+    chmod +x /usr/local/bin/$t
+  done
   apt-get purge -y -qq curl bzip2 >/dev/null; apt-get autoremove -y -qq >/dev/null
   # /wheel is a read-only bind mount: it cannot be removed from in here,
   # and docker export leaves it out of the rootfs anyway
   rm -rf /var/lib/apt/lists/* /root/.cache /tmp/*
   printf "[automount]\noptions = \"metadata\"\n[interop]\nappendWindowsPath = false\n" > /etc/wsl.conf
   # fail the build here rather than on the user machine
-  /opt/recombiscan/bin/recombiscan --version
-  /opt/recombiscan/bin/recombiscan backends
+  /usr/local/bin/recombiscan --version
+  /usr/local/bin/recombiscan backends
+  /usr/local/bin/recombiscan backends | grep -q "auto would use: iqtree" || {
+    echo "the engine would fall back to NJ: IQ-TREE is not being resolved"; exit 1; }
 '
 docker export "$NAME" | gzip -6 > "$OUT"
 docker rm "$NAME" >/dev/null

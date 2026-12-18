@@ -23,7 +23,7 @@ import webbrowser
 from pathlib import Path
 
 DISTRO = "RecombiScan"
-ENGINE_PY = "/opt/recombiscan/bin/recombiscan"
+ENGINE_PY = "/usr/local/bin/recombiscan"  # wrapper that puts the tools on PATH
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW: no console flashes up
 DEFAULT_PORT = 8000
 
