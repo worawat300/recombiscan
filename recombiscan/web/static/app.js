@@ -343,6 +343,19 @@
 
   // ---------------------------------------------------- screen: progress
 
+  // Clock times are rendered here, from the epoch seconds the server sends,
+  // so they always read in the zone of the computer the person is looking at
+  // — the Windows build runs the analysis inside WSL, whose own clock may be
+  // set to something else entirely.
+  function clockTime(epoch) {
+    if (!epoch) return "";
+    try {
+      return new Date(epoch * 1000).toLocaleString();
+    } catch (e) {
+      return "";
+    }
+  }
+
   function screenProgress(runId) {
     markNav("runs");
     logOffset = 0;
@@ -370,9 +383,13 @@
         logOffset += data.log.length;
         paintSteps(run);
         appendLog(data.log);
-        el("rsub").textContent = run.input_name + " · " + run.steps.length + " steps";
+        el("rsub").textContent =
+          run.input_name + " · " + run.steps.length + " steps" +
+          (run.started ? " · started " + clockTime(run.started) : "");
         el("rstatus").innerHTML = statusPill(run);
-        el("elapsed").textContent = "elapsed " + Math.round(run.elapsed) + "s";
+        el("elapsed").textContent =
+          "elapsed " + Math.round(run.elapsed) + "s" +
+          (run.finished ? " · finished " + clockTime(run.finished) : "");
         var done = run.steps.filter(function (s) {
           return s.state === "done" || s.state === "skipped";
         }).length;
@@ -469,7 +486,8 @@
         '<div class="head"><div><h1>Detected events</h1>' +
         '<p class="sub mono">' + esc(run.id) + " · " + esc(run.input_name) +
         " · " + num(s.sequences) + " sequences · " + num(s.tests) +
-        " tests</p></div><div class=\"row\">" +
+        " tests" + (run.finished ? " · finished " + esc(clockTime(run.finished)) : "") +
+        "</p></div><div class=\"row\">" +
         '<a class="btn" href="' + base + '/file/report.html" target="_blank">Open report</a>' +
         '<a class="btn" href="' + base + '/file/events.csv">events.csv</a>' +
         '<a class="btn" href="' + base + '/figures.zip">All figures</a>' +

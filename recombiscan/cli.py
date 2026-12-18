@@ -7,20 +7,25 @@ import logging
 import sys
 from pathlib import Path
 
+from . import clock
 from .pipeline import DEFAULT_METHODS, Params, run
 from .report import writer
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
+
+log = logging.getLogger("recombiscan")
 
 
 def _setup_logging(verbose: bool, logfile: Path | None) -> None:
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stderr)]
     if logfile:
         handlers.append(logging.FileHandler(logfile))
+    for handler in handlers:
+        handler.setFormatter(
+            clock.Formatter("%(asctime)s %(levelname)-5s %(message)s", "%H:%M:%S")
+        )
     logging.basicConfig(
         level=logging.DEBUG if verbose else logging.INFO,
-        format="%(asctime)s %(levelname)-5s %(message)s",
-        datefmt="%H:%M:%S",
         handlers=handlers,
     )
 
@@ -87,8 +92,21 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--min-region-nt", type=int, default=100)
     s.add_argument("--null-replicates", type=int, default=100)
     s.add_argument("--confirm-max-taxa", type=int, default=25)
+    s.add_argument(
+        "--full-tip-labels",
+        action="store_true",
+        help="write tip names in the tanglegram in full; the figure is drawn "
+        "wider and scrolls sideways instead of being shortened to fit",
+    )
     s.add_argument("--threads", type=int, default=1)
     s.add_argument("--seed", type=int, default=0)
+    s.add_argument(
+        "--timezone",
+        default=None,
+        metavar="ZONE",
+        help="the zone to write times in, e.g. Asia/Bangkok. Default: "
+        "RECOMBISCAN_TZ, then TZ, then this computer's local time",
+    )
     s.add_argument("-v", "--verbose", action="store_true")
 
     w = sub.add_parser("serve", help="open the local web interface")
@@ -103,6 +121,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-browser", dest="browser", action="store_false",
         help="do not open a browser window",
     )
+    w.add_argument(
+        "--timezone",
+        default=None,
+        metavar="ZONE",
+        help="the zone to write times in, e.g. Asia/Bangkok",
+    )
     w.add_argument("-v", "--verbose", action="store_true")
 
     g = sub.add_parser(
@@ -112,6 +136,12 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--port", type=int, default=8000)
     g.add_argument("--runs-dir", default=None)
     g.add_argument("--no-browser", dest="browser", action="store_false")
+    g.add_argument(
+        "--timezone",
+        default=None,
+        metavar="ZONE",
+        help="the zone to write times in, e.g. Asia/Bangkok",
+    )
     g.add_argument("--no-tray", dest="tray", action="store_false")
     g.add_argument("-v", "--verbose", action="store_true")
 
@@ -129,6 +159,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    clock.configure(getattr(args, "timezone", None))
 
     if args.command == "serve":
         _setup_logging(args.verbose, None)
@@ -152,6 +183,8 @@ def main(argv: list[str] | None = None) -> int:
             argv2.append("--no-browser")
         if not args.tray:
             argv2.append("--no-tray")
+        if args.timezone:
+            argv2 += ["--timezone", args.timezone]
         if args.verbose:
             argv2.append("-v")
         return gui_main(argv2)
@@ -159,6 +192,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "backends":
         from .phylo import backends as tb
 
+        # the clock belongs in the diagnostic command: a wrong one here is
+        # what made a run started at 16:17 get filed as 09:17
+        print(f"clock: {clock.describe()}   now: {clock.stamp()}")
+        print()
         found = tb.available()
         print("tree backends")
         for name, path in found.items():
@@ -203,6 +240,12 @@ def main(argv: list[str] | None = None) -> int:
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     _setup_logging(args.verbose, outdir / "run.log")
+    log.info(
+        "RecombiScan %s — started %s; times below are %s",
+        VERSION,
+        clock.stamp(),
+        clock.describe(),
+    )
 
     params = Params(
         window=args.window,
@@ -229,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
         min_region_nt=args.min_region_nt,
         null_replicates=args.null_replicates,
         confirm_max_taxa=args.confirm_max_taxa,
+        full_tip_labels=args.full_tip_labels,
     )
 
     result = run(args.input, outdir, params)
@@ -243,7 +287,6 @@ def main(argv: list[str] | None = None) -> int:
     writer.write_run_json(outdir / "run.json", result)
     writer.write_html(outdir / "report.html", result)
 
-    log = logging.getLogger("recombiscan")
     log.info("wrote %s", outdir / "events.csv")
     log.info("wrote %s", outdir / "report.html")
 

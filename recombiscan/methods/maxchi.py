@@ -18,6 +18,7 @@ from ..seqio.fasta import Alignment
 from .base import (
     Event,
     MethodResult,
+    count_triplets,
     informative_pattern,
     pairwise_identity,
     triplets,
@@ -144,6 +145,7 @@ def _run(
     site_window: int,
     identity,
     pool=None,
+    progress=None,
 ) -> MethodResult:
     mat = alignment.matrix
     if pool is None:
@@ -154,7 +156,10 @@ def _run(
         )
     events: list[Event] = []
     n_tests = 0
-    for q, a, b in triplets(alignment.n, pool):
+    total = count_triplets(alignment.n, pool)
+    for done, (q, a, b) in enumerate(triplets(alignment.n, pool), 1):
+        if progress is not None:
+            progress(done, total)
         positions, signs = informative_pattern(mat, q, a, b, col_mask)
         if positions.size < min_informative:
             continue
@@ -177,10 +182,19 @@ def scan_maxchi(
     min_informative: int = 8,
     identity=None,
     pool=None,
+    progress=None,
     **_,
 ) -> MethodResult:
     return _run(
-        alignment, "maxchi", col_mask, max_parents, min_informative, 0, identity, pool
+        alignment,
+        "maxchi",
+        col_mask,
+        max_parents,
+        min_informative,
+        0,
+        identity,
+        pool,
+        progress,
     )
 
 
@@ -192,6 +206,7 @@ def scan_chimaera(
     site_window: int = 10,
     identity=None,
     pool=None,
+    progress=None,
     **_,
 ) -> MethodResult:
     """Chimaera scan.
@@ -211,4 +226,5 @@ def scan_chimaera(
         site_window,
         identity,
         pool,
+        progress,
     )

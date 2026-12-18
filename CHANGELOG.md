@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.4.1
+
+**Fixed: the clock inside the Windows engine ran on UTC.** The Windows build
+runs the analysis in a WSL distribution of its own, and a root filesystem
+imported from a tarball has no timezone configured, so it keeps UTC. A run
+started at 16:17 in Bangkok was filed under a folder named
+`20261218-091746`, its log was stamped `09:17`, and nothing in the output
+said the two were the same moment — the only way to tell the program was
+still alive was to compare its log against the wall clock, which disagreed
+by seven hours.
+
+Three things changed. The engine now has a timezone of its own
+(`ENGINE_TZ`, Asia/Bangkok by default) and the build fails if it is not set.
+The Windows launcher passes the host computer's current offset to the engine
+at startup, so the zone follows the machine rather than the image. And a new
+`recombiscan.clock` module decides the time for everything the program
+writes: `--timezone` or `RECOMBISCAN_TZ` override it, every run begins with a
+line naming the zone in force, `recombiscan backends` reports the clock, and
+report and `run.json` carry a timestamp with its UTC offset attached. In the
+web interface the browser renders the clock times itself, from epoch
+seconds, so they read correctly whatever the engine's own zone is.
+
+**Fixed: tip names in the tanglegram printed on top of each other.** The
+figure reserved a fixed 86 px for a tip label — about 14 characters at the
+size they are drawn. Real names are longer: 44 of the 53 sequences in an
+enterovirus alignment exceed 30 characters and the longest needs 309 px.
+SVG neither wraps nor clips text, so the left and right columns overprinted
+and no name could be read at all. Label width is now measured from the
+longest name actually present; names too long for the column are cut in the
+middle, keeping the accession at the front and the strain at the back, and
+the limit is raised until no two labels read alike. The figure says when it
+has shortened anything, and the full name is on hover. `--full-tip-labels`
+writes names out in full and widens the figure instead, which then scrolls
+sideways rather than being scaled down.
+
+**Added: long methods report how far along they are.** Bootscan ran for ten
+minutes on a real dataset without printing a line, so a slow run and a stuck
+one looked identical. Every method now reports the triplets it has done out
+of the total, with elapsed time and an estimate of what is left, to the log
+and to the progress panel. Nothing is printed in the first ten seconds, so
+the fast methods stay as quiet as they were.
+
 ## 0.4.0
 
 **Fixed: a real recombination event could be deleted and its artefacts kept.**

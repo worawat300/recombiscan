@@ -15,6 +15,7 @@ from collections import deque
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .. import clock
 from ..pipeline import STEPS, Params, run as run_pipeline
 from ..report import figures as figure_lib
 from ..report import writer
@@ -52,6 +53,9 @@ class RunState:
         out["elapsed"] = (
             (self.finished or time.time()) - self.started if self.started else 0.0
         )
+        # the browser renders the clock times itself, from the epoch seconds
+        # above, so they read the same whatever zone the engine runs in
+        out["timezone"] = clock.describe(self.started or self.created)
         return out
 
 
@@ -60,7 +64,7 @@ class _LogCollector(logging.Handler):
         super().__init__(level=logging.INFO)
         self.sink = sink
         self.setFormatter(
-            logging.Formatter("%(asctime)s %(levelname)-5s %(message)s", "%H:%M:%S")
+            clock.Formatter("%(asctime)s %(levelname)-5s %(message)s", "%H:%M:%S")
         )
 
     def emit(self, record):
@@ -111,7 +115,7 @@ class RunManager:
     # --------------------------------------------------------------- api
 
     def create(self, input_name: str, data: bytes, name: str = "") -> RunState:
-        run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
+        run_id = clock.compact() + "-" + uuid.uuid4().hex[:4]
         folder = self._dir(run_id)
         (folder / "out").mkdir(parents=True, exist_ok=True)
         safe = Path(input_name).name or "input.fasta"
@@ -178,7 +182,9 @@ class RunManager:
 
         def progress(key: str, phase: str, detail: str) -> None:
             if phase == "running":
-                started[key] = time.time()
+                # a step now reports its progress while it runs, and each of
+                # those is another "running": keep the first start time
+                started.setdefault(key, time.time())
             elif key in started:
                 for step in state.steps:
                     if step["key"] == key:

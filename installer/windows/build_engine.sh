@@ -13,6 +13,11 @@ OUT="$(realpath -m "${1:-dist/recombiscan-engine.tar.gz}")"
 WHEEL="${2:-}"
 mkdir -p "$(dirname "$OUT")"
 NAME="recombiscan-engine-build-$$"
+# A WSL distribution imported from a tarball has no timezone of its own and
+# keeps UTC, so every time the program wrote down came out hours from the
+# clock on the user's screen. Set one here, and let the Windows launcher
+# override it with the host's zone at startup.
+ENGINE_TZ="${ENGINE_TZ:-Asia/Bangkok}"
 
 if [ -z "$WHEEL" ]; then
   WHEEL="$(ls dist/recombiscan-*.whl 2>/dev/null | head -1 || true)"
@@ -24,9 +29,14 @@ docker rm "$NAME" >/dev/null
 
 # pip reads the version out of a wheel's filename, so it has to keep it
 WHEEL_ABS="$(realpath "$WHEEL")"
-docker run --name "$NAME" -v "$WHEEL_ABS":"/wheel/$(basename "$WHEEL_ABS")":ro ubuntu:24.04 bash -euo pipefail -c '
+docker run --name "$NAME" -e ENGINE_TZ="$ENGINE_TZ" \
+    -v "$WHEEL_ABS":"/wheel/$(basename "$WHEEL_ABS")":ro ubuntu:24.04 bash -euo pipefail -c '
+  export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends ca-certificates curl bzip2 >/dev/null
+  apt-get install -y -qq --no-install-recommends ca-certificates curl bzip2 tzdata >/dev/null
+  [ -e "/usr/share/zoneinfo/$ENGINE_TZ" ] || { echo "no such timezone: $ENGINE_TZ"; exit 1; }
+  ln -sf "/usr/share/zoneinfo/$ENGINE_TZ" /etc/localtime
+  echo "$ENGINE_TZ" > /etc/timezone
   curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C /usr/local bin/micromamba
   micromamba create -y -q -p /opt/recombiscan -c conda-forge -c bioconda \
       python=3.11 pip numpy scipy mafft iqtree
@@ -43,7 +53,7 @@ docker run --name "$NAME" -v "$WHEEL_ABS":"/wheel/$(basename "$WHEEL_ABS")":ro u
   # not set one. Without this wrapper the program starts and reports events
   # with two of the four confirmation checks quietly missing.
   for t in recombiscan recombiscan-gui; do
-    printf "#!/bin/bash\nexport PATH=/opt/recombiscan/bin:\$PATH\nexec /opt/recombiscan/bin/%s \"\$@\"\n" "$t" > /usr/local/bin/$t
+    printf "#!/bin/bash\nexport PATH=/opt/recombiscan/bin:\$PATH\nexport RECOMBISCAN_TZ=\"\${RECOMBISCAN_TZ:-$ENGINE_TZ}\"\nexec /opt/recombiscan/bin/%s \"\$@\"\n" "$t" > /usr/local/bin/$t
     chmod +x /usr/local/bin/$t
   done
   apt-get purge -y -qq curl bzip2 >/dev/null; apt-get autoremove -y -qq >/dev/null
@@ -56,6 +66,10 @@ docker run --name "$NAME" -v "$WHEEL_ABS":"/wheel/$(basename "$WHEEL_ABS")":ro u
   /usr/local/bin/recombiscan backends
   /usr/local/bin/recombiscan backends | grep -q "auto would use: iqtree" || {
     echo "the engine would fall back to NJ: IQ-TREE is not being resolved"; exit 1; }
+  # the clock: a UTC engine was what put every run hours out
+  /usr/local/bin/recombiscan backends | grep -q "clock: $ENGINE_TZ" || {
+    echo "the engine clock is not set to $ENGINE_TZ:"
+    /usr/local/bin/recombiscan backends | grep clock || true; exit 1; }
 '
 docker export "$NAME" | gzip -6 > "$OUT"
 docker rm "$NAME" >/dev/null

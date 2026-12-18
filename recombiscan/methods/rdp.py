@@ -17,6 +17,7 @@ from ..seqio.fasta import Alignment
 from .base import (
     Event,
     MethodResult,
+    count_triplets,
     informative_pattern,
     max_segment,
     pairwise_identity,
@@ -58,7 +59,10 @@ def scan(
 
     events: list[Event] = []
     n_tests = 0
-    for q, a, b in triplets(alignment.n, pool):
+    total = count_triplets(alignment.n, pool)
+    for done, (q, a, b) in enumerate(triplets(alignment.n, pool), 1):
+        if progress is not None:
+            progress(done, total)
         positions, signs = informative_pattern(mat, q, a, b, col_mask)
         n_sites = positions.size
         if n_sites < min_informative:
@@ -94,6 +98,4 @@ def scan(
                     extra={"sites_minor": k, "sites_in_segment": m},
                 )
             )
-        if progress is not None:
-            progress(n_tests)
     return MethodResult(NAME, events, n_tests)

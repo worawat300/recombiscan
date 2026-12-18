@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+from .. import clock
 from ..pipeline import DEFAULT_METHODS, Params
 from ..phylo import backends as tree_backends
 from .runner import RunManager
@@ -148,6 +149,7 @@ class Handler(BaseHTTPRequestHandler):
                     "defaults": Params().as_dict(),
                     "methods": list(DEFAULT_METHODS),
                     "active_run": self.manager.active,
+                    "timezone": clock.describe(),
                     "token": self.token,
                 }
             )

@@ -6,6 +6,8 @@ import html
 import json
 from pathlib import Path
 
+from .. import clock
+
 CONFIRM_FIELDS = [
     "verdict",
     "checks_passed",
@@ -122,6 +124,8 @@ def _log10(x: float) -> float:
 
 def write_run_json(path, result) -> None:
     payload = {
+        "generated": clock.isoformat(),
+        "timezone": clock.describe(),
         "params": result.params.as_dict(),
         "n_sequences": result.alignment.n,
         "alignment_length": result.alignment.length,
@@ -325,7 +329,7 @@ def _figure(svg: str, name: str, caption: str, width: str = "") -> str:
         f'style="margin:10px 0 0;{style}">'
         f'<div class="figbar"><span>{html.escape(caption)}</span>'
         f'<span class="figdl"></span></div>'
-        f"{svg}</figure>"
+        f'<div style="overflow-x:auto">{svg}</div></figure>'
     )
 
 
@@ -388,7 +392,7 @@ def _null_histogram(draws, observed, p_value, width=420, height=150) -> str:
     return "".join(out)
 
 
-def _tanglegram_svg(conf) -> str:
+def _tanglegram_svg(conf, full_tip_labels: bool = False) -> str:
     from ..phylo.tanglegram import render
 
     if not (conf.tree_in and conf.tree_out):
@@ -402,12 +406,13 @@ def _tanglegram_svg(conf) -> str:
             conf.minor,
             label_left=f"region A · outside {conf.region[0]}–{conf.region[1]}",
             label_right=f"region B · inside {conf.region[0]}–{conf.region[1]}",
+            full_tip_labels=full_tip_labels,
         )
     except Exception:
         return ""
 
 
-def _confirmation_block(conf) -> str:
+def _confirmation_block(conf, full_tip_labels: bool = False) -> str:
     bg, border, fg, title = VERDICT_STYLE.get(
         conf.verdict, ("#FAFAF9", "#E7E5E4", "#1C1917", conf.verdict)
     )
@@ -420,7 +425,7 @@ def _confirmation_block(conf) -> str:
         f'<td style="padding:5px 0;color:#44403C">{html.escape(c.detail)}</td></tr>'
         for c in conf.checks
     )
-    tangle = _tanglegram_svg(conf)
+    tangle = _tanglegram_svg(conf, full_tip_labels)
     hist = _null_histogram(conf.null_draws, conf.nrf, conf.nrf_p) if conf.null_draws else ""
     numbers = (
         f'support in/out <b>{conf.support_in or "n/a"}</b>/'
@@ -568,7 +573,13 @@ def write_html(path, result) -> None:
                 if q
                 else ""
             )
-            + (_confirmation_block(conf) if conf else "")
+            + (
+                _confirmation_block(
+                    conf, getattr(p, "full_tip_labels", False)
+                )
+                if conf
+                else ""
+            )
             + "</div>"
         )
 
@@ -633,6 +644,7 @@ def write_html(path, result) -> None:
 <p class="sub">{result.alignment.n} sequences · {result.alignment.length} alignment
 columns · {result.n_tests:,} tests · window {p.window}/{p.step} nt ·
 {p.correction} correction · consensus &ge; {p.min_methods} methods</p>
+<p class="sub">generated {clock.stamp()}</p>
 <div class="card"><div class="meta">
 <span><b>{len(result.reported)}</b> reported events</span>
 <span><b>{len(result.candidates)}</b> single-method candidates</span>

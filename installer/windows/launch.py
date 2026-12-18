@@ -11,7 +11,9 @@ stops the server, the `wsl` process ends, and this wrapper exits with it.
 from __future__ import annotations
 
 import ctypes
+import datetime
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -73,6 +75,33 @@ def answers(port: int) -> bool:
         return False
 
 
+def host_clock_env() -> dict[str, str]:
+    """Hand the engine the clock of the computer it is running on.
+
+    The engine is a Linux distribution of its own, and unless it is told
+    otherwise it keeps the zone it was built with. When that disagrees with
+    Windows, every run is filed under the wrong hour and the log appears to
+    be reporting a different afternoon than the one the user is in.
+
+    The offset is read once, at startup, and passed as a POSIX TZ string with
+    no daylight-saving rules: it is right for this session, which is what
+    matters here, rather than carrying a rule set that could be wrong.
+    """
+    offset = datetime.datetime.now().astimezone().utcoffset()
+    seconds = int(offset.total_seconds()) if offset else 0
+    hours, rest = divmod(abs(seconds), 3600)
+    minutes = rest // 60
+    sign = "+" if seconds >= 0 else "-"
+    name = f"<{sign}{hours:02d}{minutes:02d}>" if minutes else f"<{sign}{hours:02d}>"
+    # POSIX writes the offset with the sign the other way round to everyone else
+    posix = f"{name}{'-' if seconds >= 0 else '+'}{hours}"
+    if minutes:
+        posix += f":{minutes:02d}"
+    shared = os.environ.get("WSLENV", "")
+    parts = [p for p in shared.split(":") if p and not p.startswith("TZ/")]
+    return {"TZ": posix, "WSLENV": ":".join(parts + ["TZ/u"])}
+
+
 def runs_dir_in_wsl() -> str:
     """Keep results on the Windows side, where the user can open them."""
     windows_dir = Path.home() / "RecombiScan" / "runs"
@@ -106,6 +135,7 @@ def main() -> int:
         ["wsl.exe", "-d", DISTRO, "-e", ENGINE_PY, "serve",
          "--host", "127.0.0.1", "--port", str(port),
          "--runs-dir", runs, "--no-browser"],
+        env={**os.environ, **host_clock_env()},
         creationflags=NO_WINDOW,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )

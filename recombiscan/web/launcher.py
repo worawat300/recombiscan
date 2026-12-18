@@ -23,6 +23,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+from .. import clock
 from .server import build_server
 
 log = logging.getLogger("recombiscan.web")
@@ -148,14 +149,26 @@ def main(argv: list[str] | None = None) -> int:
                         "(default: RecombiScan in your home folder)")
     p.add_argument("--no-browser", dest="browser", action="store_false")
     p.add_argument("--no-tray", dest="tray", action="store_false")
+    p.add_argument(
+        "--timezone",
+        default=None,
+        metavar="ZONE",
+        help="the zone to write times in, e.g. Asia/Bangkok",
+    )
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
 
+    clock.configure(args.timezone)
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(
+        clock.Formatter("%(asctime)s %(levelname)-5s %(message)s", "%H:%M:%S")
+    )
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)-5s %(message)s",
-        datefmt="%H:%M:%S",
-        stream=sys.stderr,
+        handlers=[handler],
+    )
+    logging.getLogger("recombiscan").info(
+        "times are shown in %s", clock.describe()
     )
     # an icon has no working directory the user chose, so results go somewhere
     # they can find rather than wherever the shortcut happened to start

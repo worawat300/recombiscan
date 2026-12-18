@@ -56,6 +56,16 @@ def main() -> int:
             "the topology never changes, so confirmation must reject it."
         ),
     )
+    ap.add_argument(
+        "--shared-region",
+        action="store_true",
+        help="plant several recombinants that all take the SAME region from "
+             "the same donor lineage, the way enteroviruses recombine in the "
+             "3' non-structural region. The parents of one such event are then "
+             "themselves recombinant inside that region, which is what a "
+             "lineage chosen by whole-genome identity gets wrong.",
+    )
+    ap.add_argument("--shared-count", type=int, default=5)
     ap.add_argument("--hotspot-start", type=int, default=600)
     ap.add_argument("--hotspot-end", type=int, default=900)
     ap.add_argument("--hotspot-multiplier", type=float, default=8.0)
@@ -105,7 +115,25 @@ def main() -> int:
 
     regions = [(300, 700), (900, 1200), (120, 420)]
     truth = []
-    plan = (
+    if args.shared_region:
+        # every recombinant takes the same block from a different member of
+        # lineage B, so inside that block they all sit with lineage B while
+        # outside it they remain lineage A -- the shape of a 3' recombination
+        # hotspot shared across a species
+        lo, hi = min(900, args.length - 200), min(1400, args.length)
+        n = min(args.shared_count, args.tips - 1)
+        plan = [
+            (
+                f"REC_{i + 1}",
+                f"LinA_{i + 1:02d}",
+                f"LinB_{((i * 3) % args.tips) + 1:02d}",
+                lo,
+                hi,
+            )
+            for i in range(n)
+        ]
+    else:
+        plan = (
         []
         if (args.no_recombinants or args.rate_hotspot)
         else [
@@ -118,7 +146,7 @@ def main() -> int:
             )
             for i in range(3)
         ]
-    )
+        )
     for name, major, minor, start, end in plan:
         child = records[major].copy()
         child[start - 1 : end] = records[minor][start - 1 : end]

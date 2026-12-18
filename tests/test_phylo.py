@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -483,3 +484,122 @@ def test_au_table_without_a_p_au_column_is_not_guessed_at():
         "  1 -2345.6 0 0.87 + 0.87 + 1 +\n"
     )
     assert backends.parse_au_table(report) == []
+
+
+# ------------------------------------------------------- tanglegram labels
+#
+# Real tip names are long: an enterovirus alignment carries names like
+# AF039205|EV-B|CVB6|Schmitt_Philippines_53_1-15-21, 49 characters. The
+# figure reserved a fixed 86 px for them, enough for about 14 characters, and
+# SVG neither wraps nor clips text, so the left and right columns printed one
+# over the other and no name could be read at all.
+
+
+LONG_TIPS = [
+    "AF039205|EV-B|CVB6|Schmitt_Philippines_53_1-15-21",
+    "NC_038307|EV-B|CVB3|Nancy_Connecticut_US_49",
+    "AY421769|EV-A|CVA14|G-14_SOA_1950",
+    "U22521|EV-A|EV-A71|BrCr-USA-1970_A",
+    "AB575912|EV-A|EV-A71|10857_NED_1996_B0",
+]
+
+
+def _label_boxes(svg: str):
+    """Where each tip label actually sits, from the monospace advance width."""
+    from recombiscan.phylo.tanglegram import CHAR_W
+
+    boxes = []
+    for m in re.finditer(
+        r'<text x="([-\d.]+)" y="([-\d.]+)" font-size="([\d.]+)"([^>]*)>'
+        r"(?:<title>.*?</title>)?(.*?)</text>",
+        svg,
+    ):
+        x, y, size, attrs, text = (
+            float(m[1]), float(m[2]), float(m[3]), m[4], m[5]
+        )
+        if size < 8.0:  # branch support numbers, not tip labels
+            continue
+        width = len(text) * size * CHAR_W
+        if 'text-anchor="end"' in attrs:
+            left = x - width
+        elif 'text-anchor="middle"' in attrs:
+            left = x - width / 2
+        else:
+            left = x
+        boxes.append((left, left + width, y, size, text))
+    return boxes
+
+
+def _overlaps(boxes):
+    out = []
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1 :]:
+            same_line = abs(a[2] - b[2]) < max(a[3], b[3]) * 0.9
+            if same_line and a[0] < b[1] and b[0] < a[1]:
+                out.append((a[4], b[4]))
+    return out
+
+
+def _two_trees(tips):
+    left = "(" + ",".join(tips) + ");"
+    right = "(" + ",".join(reversed(tips)) + ");"
+    return left, right
+
+
+def test_long_tip_names_do_not_print_over_each_other():
+    left, right = _two_trees(LONG_TIPS)
+    svg = render(left, right, LONG_TIPS[0], LONG_TIPS[1], LONG_TIPS[2])
+    boxes = _label_boxes(svg)
+    assert boxes, "no labels were drawn"
+    assert _overlaps(boxes) == []
+
+
+def test_nothing_is_drawn_outside_the_figure():
+    left, right = _two_trees(LONG_TIPS)
+    for full in (False, True):
+        svg = render(
+            left, right, LONG_TIPS[0], LONG_TIPS[1], LONG_TIPS[2],
+            full_tip_labels=full,
+        )
+        width = float(re.search(r'viewBox="0 0 ([\d.]+) ', svg)[1])
+        for box in _label_boxes(svg):
+            assert box[0] >= -0.5 and box[1] <= width + 0.5, box[4]
+
+
+def test_shortened_names_stay_distinct_and_keep_both_ends():
+    from recombiscan.phylo.tanglegram import fit_labels
+
+    display, _, _, _, shortened = fit_labels(LONG_TIPS)
+    assert shortened
+    assert len(set(display.values())) == len(LONG_TIPS)
+    for full, shown in display.items():
+        # a shortened label is never mistaken for a different sequence:
+        # the accession at the front and the strain at the back both survive
+        assert full.startswith(shown[:6])
+        assert full.endswith(shown[-6:])
+
+
+def test_full_tip_labels_writes_the_whole_name():
+    left, right = _two_trees(LONG_TIPS)
+    svg = render(
+        left, right, LONG_TIPS[0], LONG_TIPS[1], LONG_TIPS[2],
+        full_tip_labels=True,
+    )
+    for tip in LONG_TIPS:
+        assert f">{tip}<" in svg
+    assert _overlaps(_label_boxes(svg)) == []
+
+
+def test_a_shortened_label_says_so_and_keeps_the_full_name_on_hover():
+    left, right = _two_trees(LONG_TIPS)
+    svg = render(left, right, LONG_TIPS[0], LONG_TIPS[1], LONG_TIPS[2])
+    assert "shortened" in svg
+    assert f"<title>{LONG_TIPS[0]}</title>" in svg
+
+
+def test_short_names_are_left_exactly_as_they_are():
+    svg = render(LADDER, SWAPPED, query="A", major="B", minor="C")
+    for tip in "ABCDE":
+        assert f">{tip}<" in svg
+    assert "shortened" not in svg
+    assert 'viewBox="0 0 760 ' in svg  # unchanged for the ordinary case

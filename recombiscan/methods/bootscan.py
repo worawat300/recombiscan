@@ -59,6 +59,7 @@ def scan(
     threshold: float = 0.70,
     restrict_to: list[tuple[str, str, str]] | None = None,
     seed: int = 0,
+    progress=None,
     **_,
 ) -> MethodResult:
     mat = alignment.matrix
@@ -79,7 +80,10 @@ def scan(
     n_tests = 0
     seen: set[tuple[str, str, str]] = set()
 
-    for query, major, minor in restrict_to:
+    total = len(restrict_to)
+    for done, (query, major, minor) in enumerate(restrict_to, 1):
+        if progress is not None:
+            progress(done, total)
         key = (query, major, minor)
         if key in seen:
             continue

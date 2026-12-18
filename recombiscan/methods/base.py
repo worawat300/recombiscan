@@ -188,6 +188,15 @@ def windowed_candidate_parents(
     return out
 
 
+def count_triplets(n: int, pool: list[np.ndarray]) -> int:
+    """How many triplets `triplets` is going to yield.
+
+    Known up front, so a long scan can report how far along it is instead of
+    running in silence.
+    """
+    return sum(len(pool[q]) * (len(pool[q]) - 1) // 2 for q in range(n))
+
+
 def triplets(n: int, pool: list[np.ndarray]):
     """Yield (query, parent_a, parent_b) index triplets to test."""
     for q in range(n):

@@ -41,7 +41,9 @@ def event_figures(result, key: str) -> dict[str, str]:
             out["similarity"] = svg
     conf = result.confirmations.get(key)
     if conf:
-        tangle = _tanglegram_svg(conf)
+        tangle = _tanglegram_svg(
+            conf, getattr(result.params, "full_tip_labels", False)
+        )
         if tangle:
             out["tanglegram"] = tangle
         if conf.null_draws:

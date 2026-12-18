@@ -64,6 +64,7 @@ class Params:
     null_replicates: int = 100
     confirm_neighbours: int = 4
     confirm_max_taxa: int = 25
+    full_tip_labels: bool = False
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -84,6 +85,46 @@ class RunResult:
     confirmations: dict = field(default_factory=dict)
     tree_backend: str = ""
 
+
+
+def _fmt_secs(seconds: float) -> str:
+    s = int(round(max(seconds, 0)))
+    if s < 60:
+        return f"{s}s"
+    m, s = divmod(s, 60)
+    if m < 60:
+        return f"{m}m {s:02d}s"
+    h, m = divmod(m, 60)
+    return f"{h}h {m:02d}m"
+
+
+def _ticker(step, key: str, label: str, quiet: float = 10.0, every: float = 15.0):
+    """A progress callback for a method, reporting at most every `every` s.
+
+    Long methods used to run in complete silence — Bootscan took ten minutes
+    on a real dataset without printing a line — so there was no way to tell a
+    slow run from a stuck one. Nothing is said in the first `quiet` seconds,
+    which keeps the fast methods as quiet as they were.
+    """
+    start = time.time()
+    last = [0.0]
+
+    def tick(done: int, total: int) -> None:
+        now = time.time()
+        waited = now - start
+        if waited < quiet or now - last[0] < every:
+            return
+        last[0] = now
+        pct = 100.0 * done / total if total else 0.0
+        left = (waited / done) * (total - done) if done else 0.0
+        detail = (
+            f"{label} {pct:.0f}% ({done:,}/{total:,}), "
+            f"{_fmt_secs(waited)} so far, about {_fmt_secs(left)} left"
+        )
+        step(key, "running", detail)
+        log.info("%s", detail)
+
+    return tick
 
 
 def _flag_candidates(results: dict[str, MethodResult], alpha: float):
@@ -236,6 +277,7 @@ def run(
             identity=identity,
             pool=pool,
             site_window=params.chimaera_sites,
+            progress=_ticker(step, "scan", label),
         )
         res = _correct(res, params)
         timings[label] = time.time() - t0
@@ -272,6 +314,7 @@ def run(
             threshold=params.bootscan_threshold,
             restrict_to=work,
             seed=params.seed,
+            progress=_ticker(step, "bootscan", "Bootscan"),
         )
         res = _correct(res, params)
         timings["Bootscan"] = time.time() - t0

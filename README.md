@@ -1,4 +1,4 @@
-# RecombiScan 0.4.0
+# RecombiScan 0.4.1
 
 Detection of genetic recombination among viral sequences of one species,
 with phylogenetic confirmation of every event it reports, from the command
@@ -197,6 +197,31 @@ verdict is one of three:
 `inconclusive` is deliberately separate from `not confirmed`: too little
 information is not evidence of absence.
 
+## Times and the clock
+
+Every timestamp RecombiScan writes — the log, the run id, the report, the
+times shown in the web interface — is in one zone, and the program says
+which at the top of every run:
+
+```
+21:43:49 INFO  RecombiScan 0.4.1 - started 2026-12-18 21:43:49 +07:00; times below are Asia/Bangkok (+07:00)
+```
+
+`recombiscan backends` prints the same thing, which is the quickest way to
+check a machine you are not sure about. The zone is taken from `--timezone`
+if given, then `RECOMBISCAN_TZ`, then `TZ`, then the computer's own setting.
+
+This matters most on Windows, where the analysis runs inside a WSL
+distribution with a clock of its own. The installer gives that distribution
+a zone (Asia/Bangkok, set with `ENGINE_TZ` when building) and the launcher
+passes it the host computer's offset at startup. Running the engine by hand
+from PowerShell skips the launcher, so set the zone there yourself if it
+differs from the one built in:
+
+```powershell
+wsl -d RecombiScan -e /usr/local/bin/recombiscan scan input.fasta -o out --timezone Asia/Bangkok
+```
+
 ## Outputs
 
 | File | Contents |
@@ -277,6 +302,12 @@ seconds per event for confirmation with the built-in backend.
 **A confirmed event is still a hypothesis, just a much better supported
 one.** Which of three related sequences is the recombinant, and which
 individual sequence donated the region, cannot be settled by any of this.
+Tip names are shortened in the middle when they are too long for the column
+— the accession at the front and the strain at the back are both kept, and
+no two labels are ever shortened to the same text. Hover a name to read it
+in full, or pass `--full-tip-labels` to write every name out and let the
+figure scroll sideways instead.
+
 Read the tanglegram: one tip crossing while the rest stay parallel is a clade
 swap, many tips crossing means neither tree is resolved and nothing should be
 concluded. Then weigh what is known about where and when the sequences were
