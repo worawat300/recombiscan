@@ -92,7 +92,6 @@ jobs:
     name: Scan through the WSL engine (WSL1 on the runner)
     needs: engine
     runs-on: windows-2022
-    continue-on-error: true   # hosted runners only have WSL 1; a real machine has WSL 2
     defaults:
       run:
         shell: pwsh
@@ -111,23 +110,29 @@ jobs:
           New-Item -ItemType Directory -Force C:\wsl\RecombiScan | Out-Null
           wsl --import RecombiScan C:\wsl\RecombiScan engine\recombiscan-engine.tar.gz --version 1
           wsl -l -v
+          # WSL eats backslashes in arguments, so build the Linux path here
+          # instead of asking wslpath to parse a Windows one
+          $here = (Get-Location).Path
+          $wsl = "/mnt/" + $here.Substring(0,1).ToLower() + $here.Substring(2).Replace("\","/")
+          "WSLDIR=$wsl" >> $env:GITHUB_ENV
+          "repo is $wsl inside the engine"
       - name: The engine must have both tools, or confirmation loses two checks
         run: |
           wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan --version
           wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan backends
           wsl -d RecombiScan -e /opt/recombiscan/bin/iqtree --version
           wsl -d RecombiScan -e /opt/recombiscan/bin/mafft --version
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
       - name: Find the planted recombinants through the engine
         run: |
-          python examples/simulate.py -o sim
-          $wslsim = wsl -d RecombiScan wslpath -a "$PWD\sim"
-          $wslout = wsl -d RecombiScan wslpath -a "$PWD\out"
-          wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan scan "$wslsim/simulated.fasta" -o "$wslout" --threads 2
-          python ci/check_run.py sim out
+          # the engine's own python runs the simulator: it is the interpreter
+          # under test, and the Windows-side one has no numpy
+          wsl -d RecombiScan -e /opt/recombiscan/bin/python "$env:WSLDIR/examples/simulate.py" -o "$env:WSLDIR/sim"
+          wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan scan "$env:WSLDIR/sim/simulated.fasta" -o "$env:WSLDIR/out" --threads 2
+          wsl -d RecombiScan -e /opt/recombiscan/bin/python "$env:WSLDIR/ci/check_run.py" "$env:WSLDIR/sim" "$env:WSLDIR/out"
       - name: The browser on the Windows side must reach the server in WSL
+        # hosted runners only have WSL 1; localhost forwarding is a WSL 2
+        # feature, so this one step is allowed to fail here
+        continue-on-error: true
         run: |
           $job = Start-Job { wsl -d RecombiScan -e /opt/recombiscan/bin/recombiscan serve --host 127.0.0.1 --port 8765 --no-browser }
           try {
