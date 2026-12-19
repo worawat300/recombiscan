@@ -28,6 +28,12 @@ class ConsensusEvent:
     supporting: list[Event] = field(default_factory=list)
     alt_major: list[str] = field(default_factory=list)
     alt_minor: list[str] = field(default_factory=list)
+    # Other sequences that were reported as the recombinant of this same
+    # partition before a filter settled on this one. Which member of a clade
+    # is "the" recombinant is not something a scan can decide, so the ones
+    # not chosen are kept here rather than deleted: a user looking for their
+    # own isolate has to be able to find it.
+    alt_queries: list[str] = field(default_factory=list)
 
     @property
     def best_statistic(self) -> float:
@@ -58,7 +64,30 @@ class ConsensusEvent:
             "alt_minor_parents": len(self.alt_minor),
             "alt_major_examples": ";".join(self.alt_major[:3]),
             "alt_minor_examples": ";".join(self.alt_minor[:3]),
+            "alt_recombinants": len(self.alt_queries),
+            "alt_recombinant_examples": ";".join(self.alt_queries[:3]),
         }
+
+
+def absorb(winner: "ConsensusEvent", loser: "ConsensusEvent") -> None:
+    """Fold a set-aside event into the one being kept.
+
+    Everything the loser contributed is carried over: its methods, its
+    supporting hits, and -- when it named a different sequence as the
+    recombinant -- that name. Its parents are deliberately not merged: the
+    loser may have held the same sequences in different roles, and
+    `collapse_by_region` is where interchangeable parents of one orientation
+    are gathered. Before this, a filter that chose between two
+    descriptions of one partition deleted the other outright, and a sequence
+    could disappear from the results entirely while the event it takes part
+    in was still reported under a different name.
+    """
+    for method, p_value in loser.methods.items():
+        winner.methods[method] = min(winner.methods.get(method, 1.0), p_value)
+    winner.supporting.extend(loser.supporting)
+    for name in (loser.query, *loser.alt_queries):
+        if name != winner.query and name not in winner.alt_queries:
+            winner.alt_queries.append(name)
 
 
 def _overlap(a: Event, b: Event) -> float:
@@ -213,9 +242,7 @@ def drop_complementary(
                 if not swapped:
                     continue
                 loser, winner = (a, b) if a.length > b.length else (b, a)
-                for m, pv in loser.methods.items():
-                    winner.methods[m] = min(winner.methods.get(m, 1.0), pv)
-                winner.supporting.extend(loser.supporting)
+                absorb(winner, loser)
                 drop.add(id(loser))
     return [ev for ev in reported if id(ev) not in drop]
 
@@ -292,29 +319,64 @@ def drop_recombinant_as_parent(
             else:
                 loser = weaker(a, b)
             winner = a if loser is b else b
-            for m, pv in loser.methods.items():
-                winner.methods[m] = min(winner.methods.get(m, 1.0), pv)
-            winner.supporting.extend(loser.supporting)
+            absorb(winner, loser)
             drop.add(id(loser))
 
     return [ev for ev in reported if id(ev) not in drop]
 
 
-def drop_redundant(reported: list[ConsensusEvent]) -> list[ConsensusEvent]:
-    """Keep the best-supported orientation when a trio is reported both ways.
+def drop_redundant(
+    reported: list[ConsensusEvent], min_overlap: float = 0.5
+) -> list[ConsensusEvent]:
+    """Keep one orientation when a trio is reported with the roles exchanged.
 
     Which of three closely related sequences is the recombinant and which are
-    the parents cannot be settled by a scan alone, so when the same trio comes
-    back with the roles exchanged the better-supported version is kept.
+    the parents cannot be settled by a scan alone. Two things this has to get
+    right:
+
+    - The region has to match. Keying on the trio alone merged two genuinely
+      different events among the same three sequences -- a sequence with two
+      donated blocks has both described by the same trio -- and the second
+      block vanished from the results.
+
+    - p-values never decide, here as in `drop_recombinant_as_parent`. This
+      used to keep whichever orientation came first in a list sorted by
+      p-value, which is the same thing as letting the p-value choose, while
+      the docstring claimed the better-supported one was kept. On a clear
+      event every method saturates at the floating-point floor, so that
+      ordering carries no information about which way round the event runs.
+
+    The orientation not kept is recorded on the survivor rather than deleted,
+    so a sequence reported as the recombinant by one orientation can still be
+    found when another orientation is the one shown.
     """
-    out: list[ConsensusEvent] = []
-    seen: dict[frozenset, ConsensusEvent] = {}
+
+    def overlaps(a: ConsensusEvent, b: ConsensusEvent) -> bool:
+        inter = max(0, min(a.end, b.end) - max(a.start, b.start) + 1)
+        union = max(a.end, b.end) - min(a.start, b.start) + 1
+        return bool(union) and inter / union >= min_overlap
+
+    def evidence(ev: ConsensusEvent) -> tuple[int, int]:
+        return (ev.n_methods, len(ev.supporting))
+
+    kept: list[ConsensusEvent] = []
+    groups: dict[frozenset, list[ConsensusEvent]] = {}
     for ev in reported:
         trio = frozenset({ev.query, ev.parent_major, ev.parent_minor})
-        prev = seen.get(trio)
-        if prev is None:
-            seen[trio] = ev
-            out.append(ev)
+        winner = None
+        for other in groups.get(trio, []):
+            if overlaps(ev, other):
+                winner = other
+                break
+        if winner is None:
+            groups.setdefault(trio, []).append(ev)
+            kept.append(ev)
+            continue
+        if evidence(ev) > evidence(winner):
+            # the better-supported orientation takes the place of the other
+            absorb(ev, winner)
+            kept[kept.index(winner)] = ev
+            groups[trio][groups[trio].index(winner)] = ev
         else:
-            prev.supporting.extend(ev.supporting)
-    return out
+            absorb(winner, ev)
+    return kept

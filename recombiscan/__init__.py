@@ -1,5 +1,5 @@
 """RecombiScan — detection of genetic recombination in viral sequences."""
 
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 
 from .pipeline import Params, run  # noqa: F401

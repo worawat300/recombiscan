@@ -11,7 +11,7 @@ from . import clock
 from .pipeline import DEFAULT_METHODS, Params, run
 from .report import writer
 
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 
 log = logging.getLogger("recombiscan")
 

@@ -43,6 +43,8 @@ EVENT_FIELDS = [
     "alt_minor_parents",
     "alt_major_examples",
     "alt_minor_examples",
+    "alt_recombinants",
+    "alt_recombinant_examples",
 ]
 
 
@@ -560,6 +562,21 @@ def write_html(path, result) -> None:
             f"{html.escape(ev.parent_minor)} · region {ev.start}–{ev.end} "
             f"({ev.length} nt)</p>"
             f'<p class="sub">{html.escape(methods)}</p>'
+            + (
+                # which member of a clade is the recombinant is not something
+                # a scan can settle, so the ones not chosen are named here
+                '<p class="sub">also reported as the recombinant of this '
+                "region: "
+                + html.escape(", ".join(ev.alt_queries[:8]))
+                + (
+                    f" and {len(ev.alt_queries) - 8} more"
+                    if len(ev.alt_queries) > 8
+                    else ""
+                )
+                + "</p>"
+                if ev.alt_queries
+                else ""
+            )
             + (
                 _figure(_svg_profile(prof), f"{ev.query}.similarity", "Similarity plot")
                 if prof

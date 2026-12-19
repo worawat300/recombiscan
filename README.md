@@ -1,4 +1,4 @@
-# RecombiScan 0.4.1
+# RecombiScan 0.4.2
 
 Detection of genetic recombination among viral sequences of one species,
 with phylogenetic confirmation of every event it reports, from the command
@@ -196,6 +196,30 @@ verdict is one of three:
 
 `inconclusive` is deliberately separate from `not confirmed`: too little
 information is not evidence of absence.
+
+## When several sequences share one event
+
+A recombination that happened in a common ancestor is carried by every
+descendant, so each of them is a recombinant with respect to the others and
+the same partition can be reported from any of their points of view. Which
+one to call "the" recombinant is not something a scan can settle: it needs
+the direction of time, which the statistics do not have.
+
+RecombiScan reports one of them and names the others beside it, in the
+report and in the `alt_recombinants` columns of events.csv:
+
+```
+recombinant  AF114383|EV-B|CVB5|Faulkner_Kentucky_US_52
+major        OM417128|EV-B|CVB5|CVB5_SiICRC22_TH_2011_D
+minor        AY302545|EV-B|E2|Cornelis_Connecticut_US_51
+also reported as the recombinant of this region:
+             CVB5_SiICRC19 .. CVB5_SiICRC24  (all six isolates of the clade)
+```
+
+Read the primary assignment as the best-supported description, not as a
+claim about which sequence acquired the block. If you are looking for a
+particular sequence in the results, search the `alt_recombinant_examples`
+column as well as the `query` column.
 
 ## Times and the clock
 

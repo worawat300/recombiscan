@@ -455,3 +455,111 @@ def test_echo_removal_merges_the_echo_support_into_the_survivor():
     assert [ev.query for ev in kept] == ["REC_1"]
     assert "Bootscan" in kept[0].methods
     assert kept[0].n_methods == 5
+
+
+# ------------------------------------------- orientation is not thrown away
+#
+# On a real enterovirus set the program reported a 1952 prototype strain as
+# the recombinant and the user's own 2011 isolate as its major parent, for an
+# event the published analysis attributes to the isolate. The raw hits held
+# both orientations in quantity; the consensus filters kept one and deleted
+# the other, so the isolate was absent from the results altogether. Which
+# member of a clade is "the" recombinant is not something a scan can settle,
+# so the orientation not chosen is now recorded instead of deleted.
+
+
+def test_the_orientation_not_kept_is_recorded_on_the_survivor():
+    from recombiscan.stats.consensus import drop_recombinant_as_parent
+
+    truth = _consensus_event(
+        "REC_1", "LinA_01", "LinB_04", 302, 672,
+        ["RDP", "MaxChi", "Chimaera", "SiScan"],
+    )
+    echo = _consensus_event(
+        "LinB_04", "LinB_12", "REC_1", 336, 672, ["MaxChi", "Chimaera", "SiScan"]
+    )
+    kept = drop_recombinant_as_parent([truth, echo])
+    assert [ev.query for ev in kept] == ["REC_1"]
+    assert kept[0].alt_queries == ["LinB_04"]
+    assert kept[0].as_row()["alt_recombinants"] == 1
+    assert "LinB_04" in kept[0].as_row()["alt_recombinant_examples"]
+
+
+def test_redundant_orientations_are_chosen_on_evidence_not_p_value():
+    """The p-value must not decide which way round an event is reported.
+
+    On a clear event every method saturates at the floating-point floor, so
+    the orientation with the lower number is not the better-supported one.
+    This used to keep whichever came first in a p-value-sorted list.
+    """
+    from recombiscan.stats.consensus import drop_redundant
+
+    weak = _consensus_event("A", "B", "C", 300, 700, ["RDP", "MaxChi", "SiScan"],
+                            p=1e-60)
+    strong = _consensus_event("B", "A", "C", 310, 690,
+                              ["RDP", "MaxChi", "SiScan", "Chimaera", "Bootscan"],
+                              p=1e-40)
+    for order in ([weak, strong], [strong, weak]):
+        kept = drop_redundant(list(order))
+        assert len(kept) == 1, order
+        assert kept[0].query == "B", order
+        assert kept[0].alt_queries == ["A"], order
+
+
+def test_two_events_among_the_same_trio_in_different_regions_both_survive():
+    """A sequence with two donated blocks has both described by one trio.
+
+    Keying on the trio alone merged them and the second block disappeared.
+    """
+    from recombiscan.stats.consensus import drop_redundant
+
+    first = _consensus_event("A", "B", "C", 300, 700, ["RDP", "MaxChi", "SiScan"])
+    second = _consensus_event("A", "B", "C", 2000, 2600,
+                              ["RDP", "MaxChi", "SiScan"])
+    kept = drop_redundant([first, second])
+    assert len(kept) == 2
+    assert [(e.start, e.end) for e in kept] == [(300, 700), (2000, 2600)]
+
+
+def test_a_clade_sharing_one_event_keeps_every_member_findable():
+    """Several isolates of one lineage carrying the same ancestral event.
+
+    Whichever one the filters settle on, the others have to remain findable:
+    this is the case where the user's own isolates vanished.
+    """
+    from recombiscan.stats.consensus import drop_recombinant_as_parent, drop_redundant
+
+    members = ["ISO_1", "ISO_2", "ISO_3"]
+    events = [
+        _consensus_event(m, "PROTOTYPE", f"DONOR_{i}", 3800, 7600,
+                         ["RDP", "MaxChi", "SiScan"])
+        for i, m in enumerate(members)
+    ]
+    events.append(
+        _consensus_event("PROTOTYPE", "ISO_1", "DONOR_X", 3826, 7638,
+                         ["RDP", "MaxChi", "SiScan", "Bootscan"])
+    )
+    kept = drop_recombinant_as_parent(drop_redundant(events))
+    findable = {e.query for e in kept} | {q for e in kept for q in e.alt_queries}
+    for m in members:
+        assert m in findable, f"{m} cannot be found in the results at all"
+
+
+def test_the_report_names_the_orientations_that_were_set_aside(positive, tmp_path):
+    """A sequence recorded only as an alternative must still be readable.
+
+    events.csv carries it either way, but the report is what gets read, and
+    a name that appears nowhere in it is a name the user cannot find.
+    """
+    from recombiscan.report import writer
+
+    result, _ = positive
+    assert result.reported, "the fixture reported nothing to attach this to"
+    result.reported[0].alt_queries.append("SOME_OTHER_ISOLATE")
+    writer.write_html(tmp_path / "report.html", result)
+    html_text = (tmp_path / "report.html").read_text()
+    assert "SOME_OTHER_ISOLATE" in html_text
+    assert "also reported as the recombinant" in html_text
+
+    writer.write_events_csv(tmp_path / "events.csv", result.reported)
+    assert "SOME_OTHER_ISOLATE" in (tmp_path / "events.csv").read_text()

@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.4.2
+
+**Fixed: the consensus filters deleted the other description of an event.**
+One recombination can be described from more than one side -- any member of a
+clade that shares an ancestral acquisition is a recombinant with respect to
+the others -- and the filters resolved this by keeping one description and
+deleting the rest. On a real enterovirus dataset that silently removed 65
+names across 18 of the 51 reported events, and 12 of the 16 isolates the
+published analysis calls recombinant were absent from the results
+altogether: the program reported a 1952 prototype strain as the recombinant
+and the user's own 2011 isolate as its major parent, for the same partition
+and the same region.
+
+The description not kept is now recorded on the survivor as
+`alt_recombinants`, the way interchangeable parents were already recorded,
+and named in the report and in events.csv. Two further faults in
+`drop_redundant` are fixed with it: it keyed on the trio of sequences while
+ignoring the region, so a sequence with two donated blocks had both
+described by one trio and the second block disappeared; and it kept
+whichever orientation came first in a list sorted by p-value while its
+docstring claimed the better-supported one was kept. It now requires the
+regions to overlap and chooses on the weight of evidence, which is the rule
+`drop_recombinant_as_parent` already follows.
+
+On the enterovirus dataset all 51 primary events are identical before and
+after -- same recombinant, same parents, same region. This change adds
+information; it does not alter a conclusion the program draws.
+
+What it does not fix: which description is the primary one is still chosen
+by the same logic, and on that dataset it still lands on the prototype
+rather than on the isolate. `alt_recombinants` is a weaker claim than the
+primary assignment -- all five isolates the published analysis calls clonal
+also appear in some alternative list -- so it reads as "this sequence was
+also reported as the recombinant here", not as a detection.
+
 ## 0.4.1
 
 **Fixed: the clock inside the Windows engine ran on UTC.** The Windows build
